@@ -72,26 +72,27 @@ System({
     adminAccess: true,
     desc: "Kicks a person from the group"
 }, async (message, match) => {
-    match = message.mention?.jid?.[0] || message.reply_message?.sender || match;
-    if (!match) return await message.reply("_Reply to someone/mention_\n*Example:* .kick @user or kick all");    
+    let users = message.mention?.jid?.length ? message.mention.jid : message.reply_message?.sender ? [message.reply_message.sender] : [];
+    const kickAll = !users.length && match?.trim() === "all";
+    if (!users.length && !kickAll) return await message.reply("_Reply to someone/mention_\n*Example:* .kick @user or .kick all");
     if (!await isBotAdmins(message)) return await message.send("_I'm not an admin_");
-    if (match === "all") {
-        let { participants } = await message.client.groupMetadata(message.jid);
-        participants = participants.filter(p => p.id !== message.user.jid);       
+    if (kickAll) {
+        const { participants } = await message.client.groupMetadata(message.jid);
+        users = participants.filter(p => p.id !== message.user.jid && !p.admin).map(p => p.id);
+        if (!users.length) return await message.reply("_No members to kick_");
         await message.reply("_To stop this process, use the restart command_");
-        for (let key of participants) {
-            const jid = parsedJid(key.id);
-            await message.client.groupParticipantsUpdate(message.jid, jid, "remove");
-            if (config.KICK_BLOCK) await message.client.updateBlockStatus(jid[0], "block");
-            return await message.send(`_@${jid[0].split("@")[0]} kicked successfully_`, { mentions: jid });
+    }
+    for (const user of users) {
+        if (await isAdmin(message, user)) {
+            await message.send(`_user is admin @${user.split("@")[0]}_`, { mentions: [user] });
+            continue;
         }
-    } else {
-        const jid = parsedJid(match);
-        await message.client.groupParticipantsUpdate(message.jid, jid, "remove");
-        if (config.KICK_BLOCK) await message.client.updateBlockStatus(jid[0], "block");
-        return await message.send(`_@${jid[0].split("@")[0]} kicked successfully_`, { mentions: jid, });
+        await message.client.groupParticipantsUpdate(message.jid, [user], "remove");
+        if (config.KICK_BLOCK) await message.client.updateBlockStatus(user, "block");
+        await message.send(`_@${user.split("@")[0]} kicked successfully_`, { mentions: [user] });
     }
 });
+
 
 System({
     pattern: "promote",
@@ -100,16 +101,19 @@ System({
     onlyGroup: true,
     adminAccess: true,
     desc: "promote a member",
-}, async (message, match) => {
-    match = message.mention.jid?.[0] || message.reply_message.sender || match
-    if (!match) return await message.reply("_Reply to someone/mention_\n*Example:* . promote @user");
-    let isadmin = await isBotAdmins(message);
-    if (!isadmin) return await message.reply("_I'm not admin_");
-    let jid = parsedJid(match);
-    await message.client.groupParticipantsUpdate(message.jid, jid, "promote");
-    return await message.send(`_@${jid[0].split("@")[0]} promoted as admin successfully_`, { mentions: jid, });
+}, async (message) => {
+    const users = message.mention?.jid?.length ? message.mention.jid : message.reply_message?.sender ? [message.reply_message.sender] : [];
+    if (!users.length) return await message.reply("_Reply to someone/mention_\n*Example:* .promote @user");
+    if (!await isBotAdmins(message)) return await message.reply("_I'm not admin_");
+    for (const user of users) {
+        if (await isAdmin(message, user)) {
+            await message.send(`_@${user.split("@")[0]} is already admin_`, { mentions: [user] });
+            continue;
+        }
+        await message.client.groupParticipantsUpdate(message.jid, [user], "promote");
+        await message.send(`_@${user.split("@")[0]} promoted as admin successfully_`, { mentions: [user] });
+    }
 });
-
 
 System({
     pattern: "demote",
@@ -118,15 +122,20 @@ System({
     onlyGroup: true,
     adminAccess: true,
     desc: "demote a member",
-}, async (message, match) => {
-    match = message.mention.jid?.[0] || message.reply_message.sender || match
-    if (!match) return await message.reply("_Reply to someone/mention_\n*Example:* . demote @user");
-    let isadmin = await isBotAdmins(message);
-    if (!isadmin) return await message.reply("_I'm not admin_");
-    let jid = parsedJid(match);
-    await message.client.groupParticipantsUpdate(message.jid, jid, "demote");
-    return await message.send(`_@${jid[0].split("@")[0]} demoted from admin successfully_`, { mentions: jid });
+}, async (message) => {
+    const users = message.mention?.jid?.length ? message.mention.jid : message.reply_message?.sender ? [message.reply_message.sender] : [];
+    if (!users.length) return await message.reply("_Reply to someone/mention_\n*Example:* .demote @user");
+    if (!await isBotAdmins(message)) return await message.reply("_I'm not admin_");
+    for (const user of users) {
+        if (!await isAdmin(message, user)) {
+            await message.send(`_@${user.split("@")[0]} is not an admin_`, { mentions: [user] });
+            continue;
+        }
+        await message.client.groupParticipantsUpdate(message.jid, [user], "demote");
+        await message.send(`_@${user.split("@")[0]} demoted from admin successfully_`, { mentions: [user] });
+    }
 });
+
 
 System({
     pattern: "warn",
@@ -136,15 +145,19 @@ System({
     adminAccess: true,
     desc: "Warn a user",
 }, async (message, match) => {
-    let user = message.mention.jid?.[0] || message.reply_message.sender;
-    if (!user) return message.reply("_Reply to someone/mention_\n*Example:* . warn @user\n_To reset warn_\n*Example:* .warn reset");
-    const jid = parsedJid(user);
-    let isBotAdmin = await isBotAdmins(message);
+    let users = message.mention?.jid?.length ? message?.mention?.jid : message.reply_message?.sender ? [message.reply_message.sender] : [];
+    if (!users.length) return message.reply("_Reply to someone/mention_\n*Example:* . warn @user\n_To reset warn_\n*Example:* .warn reset");
+    const isBotAdmin = await isBotAdmins(message);
     if (!isBotAdmin) return await message.reply("_I'm not admin_");
-    let userIsAdmin = await isAdmin(message, user);
-    if (userIsAdmin) return await message.send(`_user is admin @${jid[0].split("@")[0]}_`, { mentions: jid });
-    const name = await message.store.getName(user);
-    return await warnMessage(message, match, user, name);
+    for (const user of users) {
+        const userIsAdmin = await isAdmin(message, user);
+        if (userIsAdmin) {
+            await message.send(`_user is admin @${user.split("@")[0]}_`, { mentions: [user] });
+            continue;
+        };
+        const name = await message.store.getName(user);
+        await warnMessage(message, match, user, name);
+    };
 });
 
 System({
@@ -154,7 +167,7 @@ System({
     type: "group",
 }, async (m, match) => {
     let gName = match || m.pushName;
-    if (!m.reply_message.sender) return m.reply("*To create group with someone*\n_Example : . create @user/reply_");
+    if (!m.reply_message?.sender) return m.reply("*To create group with someone*\n_Example : . create @user/reply_");
     const group = await m.client.groupCreate(gName, [m.reply_message.sender, m.sender]);
     return await m.send("_Group successfully created_ ");
 });
@@ -169,7 +182,7 @@ System({
 }, async (message, match) => {
     const data = await message.store.groupStatus(message.chat, "disactive");
     let inactiveUsers = Array.isArray(data) ? `*Total Inactive Users ${data.length}*\n\n` + data.map((item, index) => `*${index + 1}. User: @${item.jid.split("@")[0]}*\n*Role: ${item.role}*\n\n`).join("") : "_*No inactive users found.*_";
-    return await message.send(inactiveUsers.trim(), { mentions: data.map(a => a.jid) || [] });
+    return await message.send(inactiveUsers.trim(), { mentions: Array.isArray(data) ? data.map(a => a.jid) : [] });
 });
 
 

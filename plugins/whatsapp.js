@@ -32,21 +32,12 @@ System({
         await message.client.removeProfilePicture(message.user.jid);
         return await message.reply("_Profile Picture Removed_");
     }
-    if (!message.reply_message || !message.reply_message.image) return await message.reply("_Reply to a photo_");
-    let media = await message.reply_message.download();
-    await message.client.updateProfile(media, message.user.jid);
+	if (!(message.document || message.image  || message.reply_message.image || message.reply_message.document)) return await message.reply("_Reply to photo_"); 
+    let media = (message.image || message.document)? message : message.quoted? message.reply_message : null;  
+    let { buff, mime } = await message.client.save(media);
+    if (!mime.startsWith('image/')) return await message.reply('*Only images are supported !*');  
+    await message.client.updateProfile(buff, message.user.jid);
     return await message.reply("_Profile Picture Updated!_");
-});
-
-System({
-    pattern: "dlt",
-    fromMe: true,
-    type: "whatsapp",
-    desc: "Deletes a message",
-}, async (message) => {
-    if (!message.quoted) return await message.reply("_Reply to a message to delete it!_");
-    await message.reply(message.reply_message.data.key, {}, "delete");
-    return message;
 });
 
 System({
